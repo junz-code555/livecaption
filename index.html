@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>リアルタイム字幕 - 話者自動識別</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#0a0a0f; --surface:#12121a; --border:#1e1e2e;
+    --accent:#00e5ff; --accent2:#ff6b6b; --accent3:#69ff47;
+    --accent4:#ffd93d; --accent5:#c77dff;
+    --text:#f0f0ff; --muted:#555577;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:'Noto Sans JP',sans-serif;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+  #topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;gap:12px;flex-wrap:wrap;}
+  #topbar h1{font-family:'Space Mono',monospace;font-size:12px;color:var(--accent);letter-spacing:3px;white-space:nowrap;}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+  .btn{padding:6px 16px;border-radius:6px;border:none;font-family:'Space Mono',monospace;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:1px;transition:all .15s;}
+  #startBtn{background:var(--accent);color:#000;}
+  #startBtn:hover{background:#00b8d4;}
+  #startBtn.recording{background:var(--accent2);color:#fff;animation:pulse 1.5s infinite;}
+  .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--muted);}
+  .btn-ghost:hover{border-color:var(--text);color:var(--text);}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
+
+  .size-ctrl{display:flex;align-items:center;gap:5px;}
+  .size-ctrl span{font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);min-width:38px;text-align:center;}
+  .size-btn{width:26px;height:26px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:15px;cursor:pointer;transition:all .15s;display:flex;align-items:center;justify-content:center;}
+  .size-btn:hover{border-color:var(--accent);color:var(--accent);}
+
+  #recIndicator{display:flex;align-items:center;gap:5px;font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);letter-spacing:2px;}
+  #recDot{width:8px;height:8px;border-radius:50%;background:var(--muted);}
+  #recDot.active{background:var(--accent2);box-shadow:0 0 8px var(--accent2);animation:pulse 1s infinite;}
+
+  #speakerLegend{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 20px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;min-height:44px;}
+  #speakerLegend .lbl{font-family:'Space Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:2px;}
+  .spk-badge{display:flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;border:1px solid;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;letter-spacing:1px;transition:all .2s;}
+  .spk-badge .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+  .spk-badge input{background:transparent;border:none;color:inherit;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;letter-spacing:1px;width:56px;outline:none;cursor:text;}
+  .spk-badge .pitch-info{font-size:9px;opacity:.5;}
+  .spk-badge[data-c="0"]{border-color:var(--accent);color:var(--accent);}
+  .spk-badge[data-c="0"] .dot{background:var(--accent);}
+  .spk-badge[data-c="1"]{border-color:var(--accent2);color:var(--accent2);}
+  .spk-badge[data-c="1"] .dot{background:var(--accent2);}
+  .spk-badge[data-c="2"]{border-color:var(--accent3);color:var(--accent3);}
+  .spk-badge[data-c="2"] .dot{background:var(--accent3);}
+  .spk-badge[data-c="3"]{border-color:var(--accent4);color:var(--accent4);}
+  .spk-badge[data-c="3"] .dot{background:var(--accent4);}
+  .spk-badge[data-c="4"]{border-color:var(--accent5);color:var(--accent5);}
+  .spk-badge[data-c="4"] .dot{background:var(--accent5);}
+  .spk-badge.is-active{box-shadow:0 0 10px 2px currentColor;}
+
+  #display{flex:1;overflow-y:auto;padding:32px 48px 120px;scroll-behavior:smooth;}
+  #display::-webkit-scrollbar{width:4px;}
+  #display::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+  .tb{margin-bottom:22px;animation:fi .3s ease;line-height:1.5;}
+  @keyframes fi{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  .tb .lbl{font-family:'Space Mono',monospace;font-size:11px;font-weight:700;letter-spacing:2px;margin-bottom:5px;opacity:.65;}
+  .tb .txt{font-weight:700;line-height:1.5;word-break:break-word;}
+  .c0 .lbl,.c0 .txt{color:var(--accent);}
+  .c1 .lbl,.c1 .txt{color:var(--accent2);}
+  .c2 .lbl,.c2 .txt{color:var(--accent3);}
+  .c3 .lbl,.c3 .txt{color:var(--accent4);}
+  .c4 .lbl,.c4 .txt{color:var(--accent5);}
+
+  #interimBox{position:fixed;bottom:0;left:0;right:0;background:rgba(10,10,15,.95);border-top:1px solid var(--border);padding:16px 48px;min-height:72px;display:flex;align-items:center;gap:14px;backdrop-filter:blur(10px);}
+  #activeDot{width:12px;height:12px;border-radius:50%;flex-shrink:0;background:var(--muted);transition:background .3s;}
+  #interimText{font-weight:700;line-height:1.4;opacity:.5;font-style:italic;word-break:break-word;color:var(--muted);}
+
+  #emptyState{position:absolute;top:50%;left:50%;transform:translate(-50%,-60%);text-align:center;color:var(--muted);pointer-events:none;}
+  #emptyState .ico{font-size:56px;opacity:.25;margin-bottom:14px;}
+  #emptyState p{font-family:'Space Mono',monospace;font-size:13px;letter-spacing:2px;line-height:2.2;}
+
+  #modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:200;align-items:center;justify-content:center;}
+  #modal.show{display:flex;}
+  #modalBox{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;width:600px;max-width:90vw;max-height:80vh;display:flex;flex-direction:column;gap:14px;}
+  #modalBox h2{font-family:'Space Mono',monospace;font-size:13px;color:var(--accent);letter-spacing:2px;}
+  #modalContent{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px;font-size:13px;line-height:1.9;overflow-y:auto;color:var(--text);white-space:pre-wrap;max-height:50vh;}
+  .mbts{display:flex;gap:8px;justify-content:flex-end;}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <h1>🎙 LIVE CAPTION &nbsp;<span style="color:var(--muted);font-size:10px;letter-spacing:1px;">AUTO SPEAKER ID</span></h1>
+  <div class="controls">
+    <div class="size-ctrl">
+      <button class="size-btn" id="szD">−</button>
+      <span id="szL">52px</span>
+      <button class="size-btn" id="szU">＋</button>
+    </div>
+    <div id="recIndicator"><div id="recDot"></div><span id="recLabel">STANDBY</span></div>
+    <button class="btn" id="startBtn">● REC</button>
+    <button class="btn btn-ghost" id="resetBtn">話者リセット</button>
+    <button class="btn btn-ghost" id="clearBtn">クリア</button>
+    <button class="btn btn-ghost" id="saveBtn">保存/コピー</button>
+  </div>
+</div>
+
+<div id="speakerLegend"><span class="lbl">話者:</span><span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--muted);">録音を開始すると自動で検出されます</span></div>
+
+<div id="display">
+  <div id="emptyState">
+    <div class="ico">🎤</div>
+    <p>REC を押して開始<br>声の特徴から話者を<br>自動で識別します</p>
+  </div>
+  <div id="transcripts"></div>
+</div>
+
+<div id="interimBox">
+  <div id="activeDot"></div>
+  <div id="interimText">…</div>
+</div>
+
+<div id="modal">
+  <div id="modalBox">
+    <h2>📄 テキスト出力</h2>
+    <div id="modalContent"></div>
+    <div class="mbts">
+      <button class="btn btn-ghost" id="mCopy">コピー</button>
+      <button class="btn" id="mSave" style="background:var(--accent3);color:#000;">保存(.txt)</button>
+      <button class="btn btn-ghost" id="mClose">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════
+const COLORS_CSS = ['var(--accent)','var(--accent2)','var(--accent3)','var(--accent4)','var(--accent5)'];
+const COLORS_HEX = ['#00e5ff','#ff6b6b','#69ff47','#ffd93d','#c77dff'];
+const MAX_SPK = 5;
+const DIST_THRESHOLD = 55; // lower = more sensitive to new speakers
+
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+let speakers = [];
+let spkCount  = 0;
+let fontSize  = 52;
+let isRec     = false;
+let logs      = [];
+let lastSpkId = null;
+let curBlock  = null;
+
+// Audio
+let audioCtx = null, analyser = null, stream = null, aInterval = null;
+let pitchBuf = [], centBuf = [];
+
+// Speech
+let recog = null;
+
+// ═══════════════════════════════════════════
+//  DOM refs
+// ═══════════════════════════════════════════
+const txEl      = document.getElementById('transcripts');
+const iText     = document.getElementById('interimText');
+const eDot      = document.getElementById('activeDot');
+const empty     = document.getElementById('emptyState');
+const startBtn  = document.getElementById('startBtn');
+const recDot    = document.getElementById('recDot');
+const recLabel  = document.getElementById('recLabel');
+const szL       = document.getElementById('szL');
+const dispEl    = document.getElementById('display');
+const legend    = document.getElementById('speakerLegend');
+
+// ═══════════════════════════════════════════
+//  FONT SIZE
+// ═══════════════════════════════════════════
+function setFS(n){
+  fontSize = Math.max(18,Math.min(120,n));
+  szL.textContent = fontSize+'px';
+  document.querySelectorAll('.txt').forEach(e=>e.style.fontSize=fontSize+'px');
+  iText.style.fontSize = fontSize+'px';
+}
+setFS(52);
+document.getElementById('szU').onclick = ()=>setFS(fontSize+4);
+document.getElementById('szD').onclick = ()=>setFS(fontSize-4);
+
+// ═══════════════════════════════════════════
+//  AUDIO INIT
+// ═══════════════════════════════════════════
+async function initAudio(){
+  stream   = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+  audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(stream);
+  analyser  = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  src.connect(analyser);
+  aInterval = setInterval(sampleAudio, 80);
+}
+
+function sampleAudio(){
+  if(!analyser) return;
+  const buf = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buf);
+  const rms   = getRMS(buf);
+  const pitch = acPitch(buf, audioCtx.sampleRate);
+  const cent  = zcCentroid(buf, audioCtx.sampleRate);
+  if(rms>0.012 && pitch>55 && pitch<520){
+    pitchBuf.push(pitch);
+    centBuf.push(cent);
+  }
+}
+
+function getRMS(b){
+  let s=0; for(let i=0;i<b.length;i++) s+=b[i]*b[i];
+  return Math.sqrt(s/b.length);
+}
+
+function acPitch(buf, sr){
+  const N = buf.length, half = Math.floor(N/2);
+  let best=-1, bCorr=0, found=false, last=1;
+  for(let o=0;o<half;o++){
+    let c=0;
+    for(let i=0;i<half;i++) c+=buf[i]*buf[i+o];
+    c/=half;
+    if(c>0.88 && c>last){ found=true; if(c>bCorr){bCorr=c;best=o;} }
+    else if(found) break;
+    last=c;
+  }
+  return best>-1 ? sr/best : -1;
+}
+
+function zcCentroid(buf, sr){
+  let zc=0;
+  for(let i=1;i<buf.length;i++) if((buf[i]>=0)!==(buf[i-1]>=0)) zc++;
+  return (zc/2)*(sr/buf.length);
+}
+
+function avg(arr){ return arr.reduce((a,b)=>a+b,0)/arr.length; }
+
+// ═══════════════════════════════════════════
+//  SPEAKER IDENTIFICATION
+// ═══════════════════════════════════════════
+function identifySpeaker(){
+  if(pitchBuf.length < 4){ pitchBuf=[]; centBuf=[]; return null; }
+  const pm = avg(pitchBuf);
+  const cm = avg(centBuf);
+  pitchBuf=[]; centBuf=[];
+
+  if(speakers.length===0) return newSpeaker(pm,cm);
+
+  let best=null, bestD=Infinity;
+  speakers.forEach(s=>{
+    const d = dist(pm,cm,s);
+    if(d<bestD){ bestD=d; best=s; }
+  });
+
+  if(bestD>DIST_THRESHOLD && speakers.length<MAX_SPK) return newSpeaker(pm,cm);
+
+  // Adaptive update (slow EMA)
+  best.pm = best.pm*0.88 + pm*0.12;
+  best.cm = best.cm*0.88 + cm*0.12;
+  best.count++;
+  return best;
+}
+
+function dist(pm,cm,s){
+  const dp = Math.abs(pm-s.pm)/Math.max(s.pm,1)*100;
+  const dc = Math.abs(cm-s.cm)/Math.max(s.cm,1)*100;
+  return Math.sqrt(dp*dp+dc*dc);
+}
+
+function newSpeaker(pm,cm){
+  const id = spkCount++;
+  const s  = { id, name:'話者'+String.fromCharCode(65+id), pm, cm, count:1 };
+  speakers.push(s);
+  renderLegend();
+  return s;
+}
+
+// ═══════════════════════════════════════════
+//  LEGEND
+// ═══════════════════════════════════════════
+function renderLegend(){
+  const lbl = legend.querySelector('.lbl');
+  legend.innerHTML='';
+  legend.appendChild(lbl);
+
+  if(speakers.length===0){
+    const hint = document.createElement('span');
+    hint.style.cssText='font-family:Space Mono,monospace;font-size:10px;color:var(--muted);';
+    hint.textContent='録音を開始すると自動で検出されます';
+    legend.appendChild(hint);
+    return;
+  }
+
+  speakers.forEach(s=>{
+    const ci = s.id % MAX_SPK;
+    const b  = document.createElement('div');
+    b.className='spk-badge';
+    b.dataset.sid=s.id;
+    b.dataset.c=ci;
+    b.innerHTML=`<div class="dot"></div><input value="${s.name}" maxlength="8" title="クリックで名前変更"><span class="pitch-info">${Math.round(s.pm)}Hz</span>`;
+    const inp = b.querySelector('input');
+    inp.onchange = ()=>{ s.name=inp.value; refreshNames(); };
+    inp.onclick  = e=>e.stopPropagation();
+    legend.appendChild(b);
+  });
+}
+
+function refreshNames(){
+  document.querySelectorAll('.tb').forEach(block=>{
+    const sid = parseInt(block.dataset.sid);
+    const s   = speakers.find(x=>x.id===sid);
+    if(!s) return;
+    const lbl = block.querySelector('.lbl');
+    if(lbl) lbl.textContent = s.name + '  ' + (block.dataset.time||'');
+  });
+}
+
+function setActiveBadge(sid){
+  document.querySelectorAll('.spk-badge').forEach(b=>b.classList.remove('is-active'));
+  const b = document.querySelector(`.spk-badge[data-sid="${sid}"]`);
+  if(b) b.classList.add('is-active');
+  const ci = sid % MAX_SPK;
+  const hex = COLORS_HEX[ci];
+  eDot.style.cssText=`width:12px;height:12px;border-radius:50%;flex-shrink:0;background:${hex};box-shadow:0 0 8px ${hex};transition:background .3s;`;
+  iText.style.color = COLORS_CSS[ci];
+}
+
+// ═══════════════════════════════════════════
+//  TRANSCRIPT
+// ═══════════════════════════════════════════
+function addFinal(text, spk){
+  if(!spk||!text) return;
+  const ci  = spk.id % MAX_SPK;
+  const now = new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  logs.push({sid:spk.id, name:spk.name, text, time:now});
+  empty.style.display='none';
+  setActiveBadge(spk.id);
+
+  if(spk.id===lastSpkId && curBlock){
+    curBlock.querySelector('.txt').textContent += '　'+text;
+  } else {
+    const block = document.createElement('div');
+    block.className=`tb c${ci}`;
+    block.dataset.sid=spk.id;
+    block.dataset.time=now;
+
+    const lbl = document.createElement('div');
+    lbl.className='lbl';
+    lbl.textContent=`${spk.name}  ${now}`;
+
+    const txt = document.createElement('div');
+    txt.className='txt';
+    txt.style.fontSize=fontSize+'px';
+    txt.textContent=text;
+
+    block.appendChild(lbl);
+    block.appendChild(txt);
+    txEl.appendChild(block);
+    curBlock=block;
+    lastSpkId=spk.id;
+  }
+  dispEl.scrollTop=dispEl.scrollHeight;
+  iText.textContent='…';
+}
+
+// ═══════════════════════════════════════════
+//  SPEECH RECOGNITION
+// ═══════════════════════════════════════════
+function initRecog(){
+  const SR = window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ alert('Chrome または Edge でお使いください'); return null; }
+  const r = new SR();
+  r.lang='ja-JP'; r.continuous=true; r.interimResults=true;
+  r.onresult = e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const res=e.results[i];
+      if(res.isFinal){
+        const t=res[0].transcript.trim();
+        if(t){ const s=identifySpeaker(); addFinal(t, s||(speakers[0]||null)); }
+      } else {
+        interim+=res[0].transcript;
+        if(speakers.length) setActiveBadge(speakers[speakers.length-1].id);
+      }
+    }
+    iText.textContent=interim||'…';
+  };
+  r.onend  = ()=>{ if(isRec) r.start(); };
+  r.onerror= e=>{ if(e.error!=='no-speech') console.warn(e.error); };
+  return r;
+}
+
+// ═══════════════════════════════════════════
+//  START / STOP
+// ═══════════════════════════════════════════
+startBtn.onclick = async ()=>{
+  if(!isRec){
+    try{ await initAudio(); }
+    catch(e){ alert('マイクへのアクセスを許可してください'); return; }
+    recog=initRecog(); if(!recog) return;
+    recog.start(); isRec=true;
+    startBtn.textContent='■ STOP'; startBtn.classList.add('recording');
+    recDot.classList.add('active'); recLabel.textContent='REC';
+  } else {
+    if(recog){ recog.stop(); recog=null; }
+    if(aInterval){ clearInterval(aInterval); aInterval=null; }
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+    if(audioCtx){ audioCtx.close(); audioCtx=null; }
+    isRec=false;
+    startBtn.textContent='● REC'; startBtn.classList.remove('recording');
+    recDot.classList.remove('active'); recLabel.textContent='STANDBY';
+    iText.textContent='…';
+  }
+};
+
+// ═══════════════════════════════════════════
+//  CONTROLS
+// ═══════════════════════════════════════════
+document.getElementById('resetBtn').onclick=()=>{
+  if(!confirm('話者プロファイルをリセットしますか？（テキストは残ります）')) return;
+  speakers=[]; spkCount=0; pitchBuf=[]; centBuf=[]; lastSpkId=null; curBlock=null;
+  renderLegend();
+};
+
+document.getElementById('clearBtn').onclick=()=>{
+  if(!confirm('テキストをすべてクリアしますか？')) return;
+  logs=[]; txEl.innerHTML=''; lastSpkId=null; curBlock=null;
+  empty.style.display=''; iText.textContent='…';
+};
+
+document.getElementById('saveBtn').onclick=()=>{
+  if(!logs.length){ alert('テキストがありません'); return; }
+  let out='=== リアルタイム字幕ログ ===\n\n';
+  let prev=null;
+  logs.forEach(t=>{
+    if(t.sid!==prev){ out+=`\n【${t.name}】${t.time}\n`; prev=t.sid; }
+    out+=t.text+'\n';
+  });
+  document.getElementById('modalContent').textContent=out;
+  document.getElementById('modal').classList.add('show');
+};
+
+document.getElementById('mCopy').onclick=()=>{
+  navigator.clipboard.writeText(document.getElementById('modalContent').textContent).then(()=>{
+    document.getElementById('mCopy').textContent='✓ 完了';
+    setTimeout(()=>{ document.getElementById('mCopy').textContent='コピー'; },2000);
+  });
+};
+
+document.getElementById('mSave').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([document.getElementById('modalContent').textContent],{type:'text/plain;charset=utf-8'}));
+  const d=new Date();
+  a.download=`caption_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.txt`;
+  a.click();
+};
+
+document.getElementById('mClose').onclick=()=>document.getElementById('modal').classList.remove('show');
+document.getElementById('modal').onclick=e=>{ if(e.target===document.getElementById('modal')) document.getElementById('modal').classList.remove('show'); };
+</script>
+</body>
+</html>
